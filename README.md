@@ -1,6 +1,6 @@
 # Where Did That Number Come From? Building Trustworthy Financial AI with Python
 
-**PyCon US 2027 · 30-minute Talk**
+**Technical overview · Python, financial data, and AI reliability**
 
 ## A verification layer for numerical AI
 
@@ -141,9 +141,3 @@ A passed numerical check is a meaningful trust signal, not a complete fact-authe
 
 This is a technical education project using public or synthetic data. It provides no investment recommendations or financial advice and does not assess the value or risk of any security.
 
-## Conference context
-
-- **Event:** PyCon US 2027
-- **Format:** 30-minute talk
-- **Topic:** Python, financial data, AI evaluation, numerical correctness, and provenance
-- **Author:** Sumit Pandey ([`@sqrt676`](https://github.com/sqrt676))
