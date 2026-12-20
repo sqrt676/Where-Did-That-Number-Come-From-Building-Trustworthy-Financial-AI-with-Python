@@ -1,23 +1,29 @@
 # Where Did That Number Come From? Building Trustworthy Financial AI with Python
 
-**PyCon US 2027 | 30-minute Talk | Technical demo and design companion**
+**PyCon US 2027 · 30-minute Talk**
 
-An AI assistant reads a financial report, finds the relevant table, and produces a confident answer. The problem: a correct-looking answer can still use the wrong units, reporting period, formula, or citation.
+## A verification layer for numerical AI
 
-This repository explores how ordinary Python validation can check numerical claims before an AI-generated financial answer is treated as reliable. The goal is not another finance chatbot or stock-picking model. It is a small, explainable verification layer that makes it easier to spot errors and trace where a number came from.
+Financial answers are not reliable merely because they are plausible. A model may calculate with the wrong scale, compare incompatible periods, apply an invalid formula, or cite a source that does not support the claim.
 
-> **Scope:** This README describes the planned demonstration and validation approach. Do not interpret the architecture as implemented or independently audited unless supporting code and tests are published in this repository.
+This project explores a practical Python-based answer-verification system: one that evaluates the numerical claim independently, checks its evidence, and exposes why the result is accepted, rejected, or held for review.
 
-## The problem in one example
+The objective is not to build another finance chatbot or trading model. It is to add an explainable trust boundary between model-generated prose and the number it asks the reader to believe.
 
-Suppose a model sees these **synthetic** annual revenue figures:
+## The failure is in the reasoning, not just the data
+
+Consider a synthetic annual revenue table:
 
 | Period | Revenue (USD billions) |
 | --- | ---: |
 | Previous year | 11.2 |
 | Current year | 12.4 |
 
-The assistant reports: *"Revenue increased by 18%."* This is incorrect. A deterministic calculation gives approximately **10.71%**.
+An assistant may answer:
+
+> **Revenue increased by 18%.**
+
+The claim is fluent, confident, and wrong. Applying the source values with decimal arithmetic produces **10.71%**:
 
 ```python
 from decimal import Decimal, ROUND_HALF_UP
@@ -26,36 +32,45 @@ previous = Decimal("11.2")
 current = Decimal("12.4")
 claimed_growth = Decimal("18.00")
 
-actual_growth = ((current - previous) / previous * 100).quantize(
+verified_growth = ((current - previous) / previous * 100).quantize(
     Decimal("0.01"), rounding=ROUND_HALF_UP
 )
 
-print(f"Claim: {claimed_growth}% | Verified: {actual_growth}%")
-assert actual_growth == Decimal("10.71")
-assert claimed_growth != actual_growth
+assert verified_growth == Decimal("10.71")
+assert claimed_growth != verified_growth
 ```
 
-The harder problem is ensuring that the underlying values come from the right source, refer to the same metric and period, and use compatible units.
+Arithmetic is only the first line of defense. A production-quality verification design must also establish that the values describe the same metric, reporting period, currency, scale, accounting basis, and source document.
 
-## Proposed verification workflow
+## Verification architecture
 
 ```text
-Public filing or synthetic financial dataset
-          |
-Extract financial facts + source metadata
-          |
-LLM produces a structured numerical claim
-          |
-Python checks: schema / calculation / units / dates / evidence
-          |
-Verified calculation, flagged inconsistency, or needs review
+Financial source
+      │
+      ▼
+Structured fact extraction ── source location + provenance
+      │
+      ▼
+Model-generated numerical claim
+      │
+      ▼
+Deterministic verification pipeline
+      ├── Schema validation
+      ├── Decimal arithmetic
+      ├── Unit and scale normalization
+      ├── Reporting-period compatibility
+      ├── Metric-definition checks
+      └── Source-evidence resolution
+      │
+      ▼
+Verified · Rejected · Needs review
 ```
 
-The verification layer should not silently overwrite an AI answer with a guessed correction. When evidence is incomplete or contradictory, the correct output may be **needs review**.
+The verifier does not silently overwrite a model's answer with a guessed correction. It produces an auditable outcome and preserves the distinction between a verified calculation, a detected inconsistency, and insufficient evidence.
 
-## Minimal financial fact record
+## A provenance-aware fact model
 
-A financial number should carry enough metadata to be checked independently. The values below are synthetic:
+A financial fact must carry more than a number and a citation:
 
 ```json
 {
@@ -70,56 +85,65 @@ A financial number should carry enough metadata to be checked independently. The
 }
 ```
 
-A citation string alone is not proof. A verifier needs to check that the cited source supports the claimed metric, value, period, and units.
+This structure enables independent checks across the claim, calculation, and source. A citation is a pointer; provenance is the evidence that supports the complete numerical statement.
 
-## Python tools and responsibilities
+## The trust envelope
 
-| Tool | Responsibility |
+| Check | Question answered |
 | --- | --- |
-| `pandas` | Load and normalize tabular financial data |
-| `Pydantic` | Validate fact and claim schemas |
-| `decimal.Decimal` | Perform predictable decimal arithmetic |
-| `pytest` | Exercise valid cases and seeded errors |
-| LLM interface (optional) | Generate candidate answers or structured claims |
+| Schema | Does the claim contain every required field? |
+| Arithmetic | Does the claimed result match the source values? |
+| Scale | Are millions, billions, and currencies represented consistently? |
+| Period | Do the operands describe compatible reporting periods? |
+| Definition | Do the values represent the same accounting metric? |
+| Provenance | Does the cited source actually support the statement? |
+| Sufficiency | Is the available evidence strong enough to decide? |
 
-Core numerical checks should run from saved model outputs so the demonstration does not depend on a paid LLM API or live service.
+The pipeline is intentionally conservative: when evidence is missing or contradictory, the defensible result is **needs review** rather than an unsupported correction.
 
-## Failure scenarios
+## Failure classes demonstrated
 
-1. **Arithmetic:** The source values are right, but the percentage is wrong.
-2. **Scale:** Millions are mistakenly treated as billions.
-3. **Period:** Quarterly and annual values are compared as though they cover the same period.
-4. **Definition:** Similarly named metrics use different accounting definitions.
-5. **Provenance:** The citation does not support the claimed figure.
-6. **Missing evidence:** A confident answer has no defensible source or calculation path.
+- **Calculation drift:** valid values with an incorrect percentage, ratio, or formula.
+- **Scale conversion:** millions interpreted as billions, or nominal values compared across incompatible units.
+- **Temporal mismatch:** quarterly and annual figures combined as though they cover the same period.
+- **Semantic drift:** similarly named metrics with different accounting definitions.
+- **Broken provenance:** a valid-looking citation that does not support the claimed figure.
+- **Evidence gaps:** confident language with no complete calculation path or source trace.
 
-## Evaluation plan
+## Design and tooling
 
-- Does the check catch deliberately seeded numerical errors?
-- Does it avoid flagging valid claims unnecessarily?
-- Can the output explain why a claim was flagged?
-- Can every verified figure be connected to a specific source and period?
-- What error categories remain outside deterministic validation?
+| Technology | Role |
+| --- | --- |
+| Python | Verification orchestration and typed domain logic |
+| `Decimal` | Exact, explicitly rounded decimal arithmetic |
+| `Pydantic` | Strong schemas for facts, citations, and claims |
+| `pandas` | Tabular extraction and normalized data preparation |
+| `pytest` | Regression coverage for valid claims and failure modes |
+| Optional LLM adapter | Structured claim generation or saved-output processing |
 
-Published evaluation results must identify datasets, scoring rules, and test cases. Synthetic exercise outcomes must not be described as real-filing performance.
+Core verification remains deterministic and reproducible. Saved model outputs allow the demonstration to run without a paid API or live service.
 
-## Planned repository additions
+## Evaluation framework
 
-- Small synthetic or appropriately licensed public datasets.
-- Pydantic schemas for facts, citations, and numerical claims.
-- Verification functions for calculations, scale, periods, and evidence.
-- Pytest cases for valid claims and seeded errors.
-- A reproducible command-line or notebook demonstration.
+A useful evaluation should measure more than whether an answer looks correct:
 
-## Limits and data policy
+- Does the verifier catch deliberately seeded numerical failures?
+- How often does it preserve valid claims without false positives?
+- Can the result explain the specific failure mode and evidence gap?
+- Can every accepted figure be traced to a source, period, and calculation?
+- Which ambiguity classes require judgment outside deterministic validation?
 
-A passed arithmetic check does not prove that an AI answer is factually correct. Source authenticity, metric definitions, document amendments, extraction mistakes, and missing context may require human review.
+Synthetic examples are valuable for controlled demonstrations, while real-world public filings introduce harder challenges such as extraction noise, amendments, and inconsistent presentation.
 
-This is a technical education project. It provides no investment recommendations or financial advice. Use public or synthetic data only; do not commit employer, client, or confidential financial information.
+## Scope and responsibility
+
+A passed numerical check is a meaningful trust signal, not a complete fact-authentication guarantee. Source quality, metric interpretation, document amendments, extraction errors, and missing context can still require human review.
+
+This is a technical education project using public or synthetic data. It provides no investment recommendations or financial advice and does not assess the value or risk of any security.
 
 ## Conference context
 
 - **Event:** PyCon US 2027
-- **Format:** Talk (30 minutes)
-- **Topic:** Python, financial data, AI evaluation, numerical correctness, and source provenance
-- **Author:** Sumit Pandey ([@sqrt676](https://github.com/sqrt676))
+- **Format:** 30-minute talk
+- **Topic:** Python, financial data, AI evaluation, numerical correctness, and provenance
+- **Author:** Sumit Pandey ([`@sqrt676`](https://github.com/sqrt676))
